@@ -2,6 +2,8 @@ import React, { useRef, useEffect, useState } from 'react';
 import {
   StyleSheet,
   View,
+  Text,
+  TouchableOpacity,
   ActivityIndicator,
   BackHandler,
   Platform,
@@ -18,24 +20,56 @@ const USER_AGENT = Platform.OS === 'android'
   ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
   : 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 
+// Cores fixas por tema
+const THEME = {
+  light: {
+    bar:        '#ffffff',
+    barStyle:   'dark-content',
+    navBtn:     'dark',
+    bg:         '#f2f2f7',
+    offlineBg:  '#ffffff',
+    offlineText:'#1a1a2e',
+    offlineSub: '#6b7280',
+    btnBg:      '#667eea',
+    btnText:    '#ffffff',
+  },
+  dark: {
+    bar:        '#0d1117',
+    barStyle:   'light-content',
+    navBtn:     'light',
+    bg:         '#0d1117',
+    offlineBg:  '#0d1117',
+    offlineText:'#f0f6fc',
+    offlineSub: '#8b949e',
+    btnBg:      '#667eea',
+    btnText:    '#ffffff',
+  },
+};
+
 SplashScreen.preventAutoHideAsync();
 
-function isColorDark(hex) {
-  const c = hex.replace('#', '');
-  const r = parseInt(c.substring(0,2), 16);
-  const g = parseInt(c.substring(2,4), 16);
-  const b = parseInt(c.substring(4,6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
-}
-
 export default function App() {
-  const webviewRef = useRef(null);
-  const [loading, setLoading]         = useState(true);
-  const [canGoBack, setCanGoBack]     = useState(false);
-  const [appReady, setAppReady]       = useState(false);
-  const [statusColor, setStatusColor] = useState('#667eea');
-  const [isDark, setIsDark]           = useState(true);
+  const [siteTheme, setSiteTheme] = useState('light');
+  const theme = THEME[siteTheme];
 
+  const webviewRef   = useRef(null);
+  const [loading, setLoading]     = useState(true);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [appReady, setAppReady]   = useState(false);
+  const [offline, setOffline]     = useState(false);
+
+  // Navigation bar Android
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    (async () => {
+      try {
+        await NavigationBar.setBackgroundColorAsync(theme.bar);
+        await NavigationBar.setButtonStyleAsync(theme.navBtn);
+      } catch (e) {}
+    })();
+  }, [theme]);
+
+  // Botão voltar Android
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const handler = () => {
@@ -49,26 +83,33 @@ export default function App() {
     return () => sub.remove();
   }, [canGoBack]);
 
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    (async () => {
-      try {
-        await NavigationBar.setBackgroundColorAsync(statusColor);
-        await NavigationBar.setButtonStyleAsync(isDark ? 'light' : 'dark');
-      } catch (e) {}
-    })();
-  }, [statusColor, isDark]);
-
   const onWebViewLoad = async () => {
     setLoading(false);
+    setOffline(false);
     if (!appReady) {
       setAppReady(true);
       await SplashScreen.hideAsync();
     }
   };
 
+  const onMessage = (event) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data);
+      if (data.type === 'siteTheme') {
+        setSiteTheme(data.theme);
+      }
+    } catch (e) {}
+  };
+
+  const tryAgain = () => {
+    setOffline(false);
+    setLoading(true);
+    webviewRef.current?.reload();
+  };
+
   const injectedJS = `
     (function() {
+      // Prevenir zoom duplo toque
       var lastTouchEnd = 0;
       document.addEventListener('touchend', function(e) {
         var now = Date.now();
@@ -76,114 +117,103 @@ export default function App() {
         lastTouchEnd = now;
       }, false);
 
-      function getComputedBg(el) {
-        while (el) {
-          var bg = window.getComputedStyle(el).backgroundColor;
-          if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return bg;
-          el = el.parentElement;
+      // Detetar tema do site (data-theme, class, ou prefers-color-scheme do site)
+      function detectSiteTheme() {
+        var html = document.documentElement;
+        var body = document.body;
+
+        // 1. data-theme="dark" no html ou body
+        if (html.getAttribute('data-theme') === 'dark') return 'dark';
+        if (body.getAttribute('data-theme') === 'dark') return 'dark';
+
+        // 2. classe "dark" no html ou body
+        if (html.classList.contains('dark')) return 'dark';
+        if (body.classList.contains('dark')) return 'dark';
+
+        // 3. cor de fundo escura do body
+        var bg = window.getComputedStyle(body).backgroundColor;
+        var match = bg.match(/\d+/g);
+        if (match && match.length >= 3) {
+          var luminance = (0.299 * match[0] + 0.587 * match[1] + 0.114 * match[2]) / 255;
+          if (luminance < 0.4) return 'dark';
         }
-        return null;
+
+        return 'light';
       }
 
-      function rgbToHex(rgb) {
-        var match = rgb.match(/\\d+/g);
-        if (!match || match.length < 3) return null;
-        return '#' + match.slice(0,3).map(function(x) {
-          return ('0' + parseInt(x).toString(16)).slice(-2);
-        }).join('');
-      }
-
-      function detectTopColor() {
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta && meta.content && meta.content.startsWith('#')) return meta.content;
-        var topEl = document.elementFromPoint(window.innerWidth / 2, 10);
-        if (topEl) {
-          var bg = getComputedBg(topEl);
-          if (bg) { var hex = rgbToHex(bg); if (hex) return hex; }
-        }
-        var bodyBg = window.getComputedStyle(document.body).backgroundColor;
-        if (bodyBg && bodyBg !== 'rgba(0, 0, 0, 0)') return rgbToHex(bodyBg);
-        return '#667eea';
-      }
-
-      function sendColor() {
-        var color = detectTopColor();
-        if (color && window.ReactNativeWebView) {
-          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'themeColor', color: color }));
+      function sendTheme() {
+        var theme = detectSiteTheme();
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'siteTheme', theme: theme }));
         }
       }
 
-      sendColor();
-      setTimeout(sendColor, 500);
-      setTimeout(sendColor, 1500);
+      sendTheme();
+      setTimeout(sendTheme, 500);
+      setTimeout(sendTheme, 1500);
 
-      var observer = new MutationObserver(function() { setTimeout(sendColor, 100); });
+      // Observar mudanças de tema no site
+      var observer = new MutationObserver(function() { setTimeout(sendTheme, 100); });
       observer.observe(document.documentElement, {
-        childList: true, subtree: true, attributes: true,
-        attributeFilter: ['content', 'style', 'class']
+        attributes: true, attributeFilter: ['data-theme', 'class']
+      });
+      observer.observe(document.body, {
+        attributes: true, attributeFilter: ['data-theme', 'class']
       });
 
       true;
     })();
   `;
 
-  const onMessage = (event) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'themeColor' && data.color) {
-        setStatusColor(data.color);
-        setIsDark(isColorDark(data.color));
-      }
-    } catch (e) {}
-  };
-
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={[styles.safeTop, { backgroundColor: statusColor }]} edges={['top']} />
+      {/* Barra superior */}
+      <SafeAreaView style={[styles.safeTop, { backgroundColor: theme.bar }]} edges={['top']} />
 
       <StatusBar
-        barStyle={isDark ? 'light-content' : 'dark-content'}
-        backgroundColor={statusColor}
+        barStyle={theme.barStyle}
+        backgroundColor={theme.bar}
         translucent={false}
       />
 
-      <View style={styles.container}>
+      <View style={[styles.container, { backgroundColor: theme.bg }]}>
+
+        {/* WebView — sempre montado para manter sessão */}
         <WebView
           ref={webviewRef}
           source={{ uri: APP_URL }}
-          style={styles.webview}
+          style={[styles.webview, offline && styles.hidden]}
           injectedJavaScript={injectedJS}
           onLoad={onWebViewLoad}
           onMessage={onMessage}
           onError={(syntheticEvent) => {
             const { nativeEvent } = syntheticEvent;
-            // Ignorar erros de about:blank e HTTP — redirecionar silenciosamente
             if (
               !nativeEvent.url ||
               nativeEvent.url === 'about:blank' ||
-              nativeEvent.url === '' ||
-              nativeEvent.url.startsWith('http://')
+              nativeEvent.url === ''
             ) {
-              setLoading(true); // mostrar loading para esconder o flash de erro
-              setTimeout(() => {
-                webviewRef.current?.loadUrl
-                  ? webviewRef.current.loadUrl(APP_URL)
-                  : webviewRef.current?.reload();
-              }, 100);
+              setLoading(true);
+              setTimeout(() => webviewRef.current?.reload(), 100);
               return;
             }
+            // Erro real — provavelmente sem internet
             setLoading(false);
-            SplashScreen.hideAsync();
+            setOffline(true);
+            if (!appReady) {
+              setAppReady(true);
+              SplashScreen.hideAsync();
+            }
+          }}
+          onHttpError={(syntheticEvent) => {
+            const { nativeEvent } = syntheticEvent;
+            if (nativeEvent.statusCode >= 500) {
+              setOffline(true);
+            }
           }}
           onNavigationStateChange={(navState) => {
             setCanGoBack(navState.canGoBack);
-            // Mostrar loading durante navegação para esconder flashes
-            if (navState.loading) {
-              setLoading(true);
-            } else {
-              setLoading(false);
-            }
-            // Redirecionar HTTP para HTTPS
+            if (!navState.loading) setLoading(false);
             if (navState.url?.startsWith('http://') && !navState.url?.startsWith('http://localhost')) {
               const httpsUrl = navState.url.replace('http://', 'https://');
               webviewRef.current?.injectJavaScript(`window.location.replace('${httpsUrl}');`);
@@ -202,14 +232,39 @@ export default function App() {
           originWhitelist={['*']}
         />
 
-        {loading && (
-          <View style={[styles.loadingOverlay, { backgroundColor: statusColor }]}>
-            <ActivityIndicator size="large" color={isDark ? '#ffffff' : '#333333'} />
+        {/* Loading overlay */}
+        {loading && !offline && (
+          <View style={[styles.loadingOverlay, { backgroundColor: theme.bg }]}>
+            <ActivityIndicator size="large" color="#667eea" />
           </View>
         )}
+
+        {/* Ecrã sem internet */}
+        {offline && (
+          <View style={[styles.offlineContainer, { backgroundColor: theme.offlineBg }]}>
+            <Text style={styles.offlineEmoji}>📡</Text>
+            <Text style={[styles.offlineTitle, { color: theme.offlineText }]}>
+              Sem ligação à internet
+            </Text>
+            <Text style={[styles.offlineSub, { color: theme.offlineSub }]}>
+              Verifica a tua ligação Wi-Fi ou dados móveis e tenta novamente.
+            </Text>
+            <TouchableOpacity
+              style={[styles.retryBtn, { backgroundColor: theme.btnBg }]}
+              onPress={tryAgain}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.retryText, { color: theme.btnText }]}>
+                🔄  Tentar novamente
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
       </View>
 
-      <SafeAreaView style={[styles.safeBottom, { backgroundColor: statusColor }]} edges={['bottom']} />
+      {/* Barra inferior */}
+      <SafeAreaView style={[styles.safeBottom, { backgroundColor: theme.bar }]} edges={['bottom']} />
     </SafeAreaProvider>
   );
 }
@@ -217,11 +272,51 @@ export default function App() {
 const styles = StyleSheet.create({
   safeTop:    { flex: 0 },
   safeBottom: { flex: 0 },
-  container:  { flex: 1, backgroundColor: '#f2f2f7' },
+  container:  { flex: 1 },
   webview:    { flex: 1 },
+  hidden:     { width: 0, height: 0, opacity: 0 },
+
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+
+  // ── Ecrã offline ──────────────────────────────────────────
+  offlineContainer: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 40,
+  },
+  offlineEmoji: {
+    fontSize: 64,
+    marginBottom: 24,
+  },
+  offlineTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  offlineSub: {
+    fontSize: 15,
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 36,
+  },
+  retryBtn: {
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+    borderRadius: 50,
+    shadowColor: '#667eea',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  retryText: {
+    fontSize: 16,
+    fontWeight: '700',
   },
 });
