@@ -107,3 +107,4 @@ eupago-app/
     ├── adaptive-icon.png
     └── notification-icon.png
 ```
+"# app-da-ConectaSTP" 
