@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Eupago",
+    "slug": "eupago",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#667eea"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.sjweb.eupago",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Necessário para ler QR codes de pagamento.",
+        "NSPhotoLibraryUsageDescription": "Necessário para upload de documentos.",
+        "NSFaceIDUsageDescription": "Usado para autenticação biométrica."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#667eea"
+      },
+      "package": "com.sjweb.eupago",
+      "versionCode": 1,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "974b1bf8-d765-4c49-9af4-c1414f75abd3"
+      }
+    }
+  }
+}
