@@ -12,7 +12,7 @@ import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import * as NavigationBar from 'expo-navigation-bar';
 
-const APP_URL = 'https://sjwebs.org';
+const APP_URL = 'https://ge.sjsql.org';
 
 const USER_AGENT = Platform.OS === 'android'
   ? 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
@@ -155,8 +155,28 @@ export default function App() {
           injectedJavaScript={injectedJS}
           onLoad={onWebViewLoad}
           onMessage={onMessage}
-          onError={() => { setLoading(false); SplashScreen.hideAsync(); }}
-          onNavigationStateChange={(navState) => setCanGoBack(navState.canGoBack)}
+          onError={(syntheticEvent) => {
+            const { nativeEvent } = syntheticEvent;
+            // Ignorar erros de about:blank e HTTP — redirecionar para o site
+            if (
+              nativeEvent.url === 'about:blank' ||
+              nativeEvent.url === '' ||
+              nativeEvent.url?.startsWith('http://')
+            ) {
+              webviewRef.current?.injectJavaScript(`window.location.href = '${APP_URL}';`);
+              return;
+            }
+            setLoading(false);
+            SplashScreen.hideAsync();
+          }}
+          onNavigationStateChange={(navState) => {
+            setCanGoBack(navState.canGoBack);
+            // Redirecionar HTTP para HTTPS
+            if (navState.url?.startsWith('http://') && !navState.url?.startsWith('http://localhost')) {
+              const httpsUrl = navState.url.replace('http://', 'https://');
+              webviewRef.current?.injectJavaScript(`window.location.href = '${httpsUrl}';`);
+            }
+          }}
           userAgent={USER_AGENT}
           thirdPartyCookiesEnabled={true}
           sharedCookiesEnabled={true}

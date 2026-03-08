@@ -19,9 +19,9 @@
       "bundleIdentifier": "com.sjweb.eupago",
       "buildNumber": "1",
       "infoPlist": {
-        "NSCameraUsageDescription": "Necessário para ler QR codes de pagamento.",
-        "NSPhotoLibraryUsageDescription": "Necessário para upload de documentos.",
-        "NSFaceIDUsageDescription": "Usado para autenticação biométrica."
+        "NSCameraUsageDescription": "Necess\u00e1rio para ler QR codes de pagamento.",
+        "NSPhotoLibraryUsageDescription": "Necess\u00e1rio para upload de documentos.",
+        "NSFaceIDUsageDescription": "Usado para autentica\u00e7\u00e3o biom\u00e9trica."
       }
     },
     "android": {
